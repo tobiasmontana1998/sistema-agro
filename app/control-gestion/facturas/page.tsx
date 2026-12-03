@@ -161,7 +161,7 @@ function CargarFacturaInner() {
       supabase.from("actividades").select(),
       supabase.from("proveedores").select("id, razon_social, cuit").eq("activo", true).order("razon_social"),
       supabase.from("labores").select("*").order("Fecha", { ascending: false }),
-      supabase.from("facturas").select("id, Numero_factura, Concepto, proveedores(razon_social)").order("Fecha", { ascending: false }),
+      supabase.from("facturas").select("id, Fecha, Numero_factura, Concepto, Monto, moneda, monto_usd, proveedor_id, tipo_comprobante, proveedores(razon_social)").order("Fecha", { ascending: false }),
       supabase.from("insumos").select().order("nombre"),
       // Traemos TODOS los remitos recientes (no solo los que tienen
       // factura_id null a nivel remito, porque un remito puede cubrir varias
@@ -735,12 +735,37 @@ function CargarFacturaInner() {
                 📎 Vincular a factura original {esNotaDebito ? "(Nota de Débito)" : "(Nota de Crédito)"}
               </div>
               <div style={lbl}>FACTURA ORIGINAL</div>
-              <select value={facturaOriginalId} onChange={(e) => setFacturaOriginalId(e.target.value)} style={input}>
-                <option value="">Seleccionar factura</option>
-                {facturas.map((f) => (
-                  <option key={f.id} value={f.id}>{f.Numero_factura} — {(f.proveedores as any)?.razon_social} — {f.Concepto?.slice(0, 30)}</option>
-                ))}
-              </select>
+              {(() => {
+                // Como en los ERP: solo facturas del MISMO proveedor (no notas),
+                // las más nuevas primero. Si es por diferencia de cambio, primero las en USD.
+                const candidatas = (facturas as any[])
+                  .filter((f) => String(f.proveedor_id) === String(proveedorId))
+                  .filter((f) => !(f.tipo_comprobante || "").startsWith("Nota de"))
+                  .filter((f) => String(f.id) !== String(id || ""))
+                  .sort((a, b) => (porDifCambio ? Number(b.moneda === "USD") - Number(a.moneda === "USD") : 0)
+                    || String(b.Fecha || "").localeCompare(String(a.Fecha || "")));
+                const fmtF = (d: string) => d ? d.split("-").reverse().join("/") : "";
+                if (!proveedorId) return <div style={{ fontSize: 13, color: "#888", marginTop: 6 }}>Elegí primero el proveedor y acá aparecen sus facturas.</div>;
+                if (candidatas.length === 0) return <div style={{ fontSize: 13, color: "#888", marginTop: 6 }}>Este proveedor no tiene facturas cargadas.</div>;
+                return (
+                  <>
+                    <select value={facturaOriginalId} onChange={(e) => setFacturaOriginalId(e.target.value)} style={input}>
+                      <option value="">— Sin vincular —</option>
+                      {candidatas.map((f) => (
+                        <option key={f.id} value={f.id}>
+                          {fmtF(f.Fecha)} · {f.Numero_factura} · {f.moneda === "USD" && f.monto_usd
+                            ? `USD ${Number(f.monto_usd).toLocaleString("es-AR", { maximumFractionDigits: 2 })}`
+                            : `$${Number(f.Monto || 0).toLocaleString("es-AR", { maximumFractionDigits: 2 })}`}
+                          {f.Concepto ? ` · ${String(f.Concepto).slice(0, 30)}` : ""}
+                        </option>
+                      ))}
+                    </select>
+                    <div style={{ fontSize: 11, color: "#888", marginTop: 4 }}>
+                      {candidatas.length} factura{candidatas.length === 1 ? "" : "s"} de este proveedor. La factura que corresponde figura impresa en la nota (&ldquo;Comprobante asociado&rdquo;).
+                    </div>
+                  </>
+                );
+              })()}
               <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
                 <input type="checkbox" checked={porDifCambio} onChange={(e) => setPorDifCambio(e.target.checked)} />
                 Por diferencia de cambio

@@ -19,6 +19,8 @@ const navItems = [
       { href: "/control-gestion/gastos", label: "Gastos", icon: "💳" },
       { href: "/control-gestion/facturas", label: "Cargar Gasto", icon: "➕" },
       { href: "/control-gestion/proveedores", label: "Proveedores", icon: "🏢" },
+      { href: "/control-gestion/cuenta-corriente", label: "Cuenta corriente", icon: "📑" },
+      { href: "/control-gestion/banco", label: "Banco", icon: "🏦" },
       { href: "/control-gestion/liquidaciones", label: "Liquidaciones", icon: "🌾" },
       { href: "/control-gestion/aportes", label: "Aportes", icon: "💰" },
       { href: "/control-gestion/contabilidad", label: "Contabilidad", icon: "📒" },
@@ -28,6 +30,7 @@ const navItems = [
   {
     section: "AGRICULTURA",
     items: [
+      { href: "/agricultura/ordenes", label: "Órdenes de trabajo", icon: "📝" },
       { href: "/agricultura/nueva-labor", label: "Cargar Labor", icon: "🚜" },
       { href: "/agricultura/labores-por-lote", label: "Labores por Lote", icon: "📋" },
       { href: "/agricultura/stock", label: "Stock", icon: "📦" },

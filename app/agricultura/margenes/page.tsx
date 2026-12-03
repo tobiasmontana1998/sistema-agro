@@ -30,6 +30,23 @@ type Traza = {
   compras: { fecha: string; remito: string; facturaId: string | null; factura: string; proveedor: string; cantidad: number; costoUnitUSD: number; origen: string }[];
 };
 
+// Lleva cualquier categoría/subcategoría a uno de los grupos del margen, para
+// que ningún insumo quede afuera ("Semillas" → SEMILLA, "Fertilizantes" →
+// FERTILIZANTE, "Agroquímicos" → OTRO…). Antes, si no coincidía exacto, el
+// insumo no aparecía en ningún grupo ni sumaba en el total.
+const GRUPOS = ["COADYUVANTE", "COSECHA", "CURASEMILLA", "FERTILIZANTE", "FUNGICIDA", "HERBICIDA", "INSECTICIDA", "LABOR", "SEGURO", "SEMILLA"];
+function grupoDe(...candidatos: (string | null | undefined)[]): string {
+  const norm = (x: string) => x.toUpperCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+  for (const c of candidatos) {
+    if (!c || !String(c).trim()) continue;
+    const n = norm(String(c));
+    if (n.startsWith("CURASEM")) return "CURASEMILLA";
+    const g = GRUPOS.find((x) => n === x || n === x + "S" || n === x + "ES" || n.startsWith(x));
+    if (g) return g;
+  }
+  return "OTRO";
+}
+
 export default function MargenesPage() {
   const [lotes, setLotes] = useState<any[]>([]);
   const [loteId, setLoteId] = useState("");
@@ -44,7 +61,8 @@ export default function MargenesPage() {
   const [precioTemp, setPrecioTemp] = useState("");
   const [rendimientoEsperado, setRendimientoEsperado] = useState("");
   const [bonificacion, setBonificacion] = useState("0");
-  const [comision, setComision] = useState("4");
+  const [comision, setComision] = useState("2");
+  const [cosechaUsdHa, setCosechaUsdHa] = useState(""); // costo de cosecha teórico (USD/ha), se guarda en el lote
   const [flete, setFlete] = useState("17");
   const [otrosGastos, setOtrosGastos] = useState("0");
   const [administracion, setAdministracion] = useState("0");
@@ -71,6 +89,7 @@ export default function MargenesPage() {
     setLoteInfo(lote || null);
     if (lote?.rendimiento_esperado) setRendimientoEsperado(lote.rendimiento_esperado.toString());
     else setRendimientoEsperado("");
+    setCosechaUsdHa(lote?.cosecha_usd_ha != null ? String(lote.cosecha_usd_ha) : "");
     if (lote?.rendimiento_real) setRendimientoReal(lote.rendimiento_real.toString());
     else setRendimientoReal("");
     cargarDatosLote(loteId, lote?.plan_id, campaniaId);
@@ -209,7 +228,7 @@ export default function MargenesPage() {
     for (const s of salidasLote) {
       const haLabor = haPorLabor[s.referencia_id] || 1;
       const costoporHa = (Number(s.cantidad) * Number(s.costo_unit_usd || 0)) / haLabor;
-      const categoria = (s.insumos?.subcategoria || s.insumos?.categoria || "OTRO").toUpperCase();
+      const categoria = grupoDe(s.insumos?.subcategoria, s.insumos?.categoria);
       if (!costoRealPorCat[categoria]) costoRealPorCat[categoria] = 0;
       costoRealPorCat[categoria] += costoporHa;
 
@@ -241,7 +260,7 @@ export default function MargenesPage() {
       detalle[item.insumo_id] = {
         insumo_id: item.insumo_id,
         nombre: item.insumos?.nombre || "—",
-        categoria: (item.categoria || item.insumos?.categoria || "OTRO").toUpperCase(),
+        categoria: grupoDe(item.categoria, item.insumos?.categoria),
         unidad: item.insumos?.unidad || "",
         dosisPresu,
         precioPresu,
@@ -261,7 +280,7 @@ export default function MargenesPage() {
         detalle[insumoId] = {
           insumo_id: insumoId,
           nombre: movimiento?.insumos?.nombre || "—",
-          categoria: (movimiento?.insumos?.subcategoria || movimiento?.insumos?.categoria || "OTRO").toUpperCase(),
+          categoria: grupoDe(movimiento?.insumos?.subcategoria, movimiento?.insumos?.categoria),
           unidad: movimiento?.insumos?.unidad || "",
           dosisPresu: 0,
           precioPresu: 0,
@@ -332,7 +351,7 @@ export default function MargenesPage() {
   for (const cat of categorias) costosPorCategoria[cat] = 0;
   for (const item of planItems) {
     const precio = preciosInsumos[item.insumo_id] || 0;
-    const cat = (item.categoria || "OTRO").toUpperCase();
+    const cat = grupoDe(item.categoria);
     const costo = Number(item.cantidad_por_ha) * precio;
     costosPorCategoria[cat] = (costosPorCategoria[cat] || 0) + costo;
   }
@@ -346,6 +365,7 @@ export default function MargenesPage() {
   const rendReal = Number(rendimientoReal) || 0;
   const bon = Number(bonificacion) || 0;
   const com = Number(comision) || 0;
+  const cosechaPorHa = Number(cosechaUsdHa) || 0;
   const flt = Number(flete) || 0;
   const otros = Number(otrosGastos) || 0;
   const admin = Number(administracion) || 0;
@@ -353,7 +373,8 @@ export default function MargenesPage() {
   const precioBruto = precioGranoUSD;
   const precioNeto = precioBruto * (1 + bon / 100) - (precioBruto * com / 100) - flt;
   const toneladasEsp = rendEsp / 10;
-  const ingresoNetoPresup = toneladasEsp * precioNeto - admin - otros;
+  // Cosecha teórica (antes de cosechar): USD/ha cargado en el lote
+  const ingresoNetoPresup = toneladasEsp * precioNeto - cosechaPorHa - admin - otros;
   const margenPresup = ingresoNetoPresup - costoTotal;
 
   const ingresoRealPorHa = ha > 0 ? liquidaciones.reduce((acc, l) => acc + (l.monto_neto || 0), 0) / ha : 0;
@@ -538,6 +559,20 @@ export default function MargenesPage() {
               </div>
               <div><div style={lbl}>BONIFICACIÓN %</div><input type="number" value={bonificacion} onChange={(e) => setBonificacion(e.target.value)} style={{ ...input, marginTop: 4 }} /></div>
               <div><div style={lbl}>COMISIÓN %</div><input type="number" value={comision} onChange={(e) => setComision(e.target.value)} style={{ ...input, marginTop: 4 }} /></div>
+              <div>
+                <div style={lbl}>COSECHA (USD/ha)</div>
+                <input type="number" value={cosechaUsdHa}
+                  onChange={(e) => setCosechaUsdHa(e.target.value)}
+                  onBlur={async (e) => {
+                    const id = loteIdRef.current;
+                    if (!id) return;
+                    const v = e.target.value === "" ? null : Number(e.target.value);
+                    const { error } = await supabase.from("lotes").update({ cosecha_usd_ha: v }).eq("id", id);
+                    if (error) { alert(/cosecha_usd_ha/.test(error.message) ? "Falta correr en Supabase: alter table lotes add column if not exists cosecha_usd_ha numeric;" : "Error: " + error.message); return; }
+                    setLotes(prev => prev.map(l => l.id === id ? { ...l, cosecha_usd_ha: v } : l));
+                  }}
+                  style={{ ...input, marginTop: 4 }} placeholder="Ej: 120" title="Costo de cosecha teórico, en USD por hectárea. Queda guardado en el lote." />
+              </div>
               <div><div style={lbl}>FLETE (USD/tn)</div><input type="number" value={flete} onChange={(e) => setFlete(e.target.value)} style={{ ...input, marginTop: 4 }} /></div>
               <div><div style={lbl}>ADMIN (USD/ha)</div><input type="number" value={administracion} onChange={(e) => setAdministracion(e.target.value)} style={{ ...input, marginTop: 4 }} /></div>
             </>
@@ -731,6 +766,12 @@ export default function MargenesPage() {
                     <td style={{ padding: "8px 14px", fontSize: 13, color: "#555" }}>PRECIO NETO (USD/tn)</td>
                     <td style={{ padding: "8px 14px", fontSize: 13, textAlign: "right", fontWeight: 600 }}>USD {precioNeto.toFixed(2)}</td>
                   </tr>
+                  {cosechaPorHa > 0 && (
+                    <tr style={{ borderBottom: "1px solid #f0f0f0" }}>
+                      <td style={{ padding: "8px 14px", fontSize: 13, color: "#555" }}>COSECHA (USD/ha)</td>
+                      <td style={{ padding: "8px 14px", fontSize: 13, textAlign: "right", color: "#c62828" }}>- {fmtUSD(cosechaPorHa)}</td>
+                    </tr>
+                  )}
                   {admin > 0 && (
                     <tr style={{ borderBottom: "1px solid #f0f0f0" }}>
                       <td style={{ padding: "8px 14px", fontSize: 13, color: "#555" }}>ADMINISTRACIÓN (USD/ha)</td>

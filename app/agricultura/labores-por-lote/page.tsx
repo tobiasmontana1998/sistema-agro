@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createBrowserClient } from "@supabase/ssr";
 import React from "react";
 import Link from "next/link";
+import DatosCampaniaLote from "@/components/DatosCampaniaLote";
 
 const supabase = createBrowserClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -20,19 +21,31 @@ export default function LaboresPorLote() {
   const [laborEditando, setLaborEditando] = useState<any>(null);
   const [editForm, setEditForm] = useState({ Tipo: "", Fecha: "", Costo_total: "", hectareas: "" });
   const [eliminando, setEliminando] = useState<string | null>(null);
+  const [campanias, setCampanias] = useState<any[]>([]);
+  const [campaniaId, setCampaniaId] = useState<string>(""); // "" = todas
+  const [vista, setVista] = useState<"labores" | "datos">("labores");
   const router = useRouter();
 
   useEffect(() => {
     supabase.from("lotes").select().then(({ data }) => setLotes(data || []));
+    supabase.from("campanias").select("id, nombre, desde, hasta").order("desde", { ascending: false }).then(({ data }) => {
+      setCampanias(data || []);
+      const hoy = new Date().toISOString().slice(0, 10);
+      const actual = (data || []).find((c: any) => hoy >= c.desde && hoy <= c.hasta);
+      if (actual) setCampaniaId(String(actual.id));
+    });
   }, []);
 
   useEffect(() => {
     if (!loteSeleccionado) return;
     cargarLabores();
-  }, [loteSeleccionado]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loteSeleccionado, campaniaId]);
 
   const cargarLabores = async () => {
-    const { data } = await supabase.from("labores").select("*").eq("Lote_id", loteSeleccionado.id).order("Fecha", { ascending: false });
+    let q = supabase.from("labores").select("*").eq("Lote_id", loteSeleccionado.id).order("Fecha", { ascending: false });
+    if (campaniaId) q = q.eq("campania_id", campaniaId);
+    const { data } = await q;
     setLabores(data || []);
     setLaborExpandida(null);
     setInsumosLabor({});
@@ -216,6 +229,32 @@ export default function LaboresPorLote() {
           ) : (
             <div className="space-y-4">
 
+              {/* CAMPAÑA + VISTA */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <select value={campaniaId} onChange={(e) => { setCampaniaId(e.target.value); if (!e.target.value) setVista("labores"); }}
+                  className="px-3 py-2 rounded-xl border border-gray-200 text-sm font-semibold bg-white">
+                  {campanias.map((c) => <option key={c.id} value={c.id}>Campaña {c.nombre}</option>)}
+                  <option value="">Todas las campañas</option>
+                </select>
+                <div className="flex bg-gray-100 rounded-xl p-1 ml-auto">
+                  <button onClick={() => setVista("labores")}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${vista === "labores" ? "bg-white shadow-sm text-gray-900" : "text-gray-500"}`}>📋 Labores</button>
+                  <button onClick={() => campaniaId ? setVista("datos") : alert("Elegí una campaña para ver o cargar sus datos.")}
+                    className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${vista === "datos" ? "bg-white shadow-sm text-gray-900" : "text-gray-500"}`}>🌱 Datos de la campaña</button>
+                </div>
+              </div>
+
+              {vista === "datos" && campaniaId ? (
+                <DatosCampaniaLote
+                  key={`${loteSeleccionado.id}-${campaniaId}`}
+                  loteId={String(loteSeleccionado.id)}
+                  loteHa={loteSeleccionado.hectareas}
+                  cultivoLote={loteSeleccionado.cultivo_activo}
+                  campaniaId={campaniaId}
+                  laboresIds={labores.map((l) => String(l.id))}
+                />
+              ) : (<>
+
               {/* MÉTRICAS */}
               <div className="grid grid-cols-2 gap-4">
                 <div className="bg-white rounded-2xl border border-gray-100 p-5 border-l-4 border-l-yellow-400">
@@ -357,10 +396,11 @@ export default function LaboresPorLote() {
                   </>
                 )}
               </div>
+              </>)}
             </div>
           )}
         </div>
       </div>
     </div>
   );
-}
+}

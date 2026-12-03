@@ -30,8 +30,21 @@ export default function HistorialRemitosPage() {
 
   const cargarDatos = async () => {
     setLoading(true);
-    const [{ data: movimientos }, { data: provs }, { data: ins }] = await Promise.all([
-supabase.from("stock_movimientos").select("*, insumos(nombre, unidad), proveedores(razon_social), remitos(numero, numero_remito)").eq("tipo", "entrada").order("fecha", { ascending: false }),
+    // Supabase devuelve como máximo 1000 filas por consulta: se piden de a 1000.
+    const traerMovs = async () => {
+      const out: any[] = [];
+      for (let desde = 0; ; desde += 1000) {
+        const { data, error } = await supabase.from("stock_movimientos")
+          .select("*, insumos(nombre, unidad), proveedores(razon_social), remitos(numero, numero_remito)")
+          .eq("tipo", "entrada").order("fecha", { ascending: false }).order("id").range(desde, desde + 999);
+        if (error || !data) break;
+        out.push(...data);
+        if (data.length < 1000) break;
+      }
+      return out;
+    };
+    const [movimientos, { data: provs }, { data: ins }] = await Promise.all([
+      traerMovs(),
 
       supabase.from("proveedores").select(),
       supabase.from("insumos").select(),
@@ -102,6 +115,11 @@ supabase.from("stock_movimientos").select("*, insumos(nombre, unidad), proveedor
 
       if (error) { alert("Error: " + error.message); return; }
     }
+    // Cabecera del remito (antes quedaba con la fecha y el proveedor viejos)
+    const { error: eCab } = await supabase.from("remitos")
+      .update({ fecha: editData.fecha, proveedor_id: editData.proveedor_id || null, numero_remito: editData.numero_remito })
+      .eq("numero_remito", editando);
+    if (eCab) { alert("Las líneas se guardaron, pero no la cabecera del remito: " + eCab.message); }
 
     setEditando(null);
     setEditData(null);
@@ -304,4 +322,4 @@ supabase.from("stock_movimientos").select("*, insumos(nombre, unidad), proveedor
       </div>
     </div>
   );
-}
+}

@@ -16,8 +16,13 @@ async function generateToken(
     return cachedToken;
   }
 
-  const cert = fs.readFileSync(certPath || process.env.CERT_PATH!, 'utf8');
-  const key = fs.readFileSync(process.env.KEY_PATH!, 'utf8');
+  // El certificado y la clave NO van en el repo. Se toman de variables de
+  // entorno con el contenido PEM (para Vercel) o, si no están, de un archivo
+  // fuera del repo (para la compu: CERT_PATH / KEY_PATH en .env.local).
+  const pem = (v?: string) => (v ? v.replace(/\\n/g, '\n').trim() + '\n' : '');
+  const cert = pem(service === 'wscdc' ? (process.env.ARCA_CERT_WSCDC_PEM || process.env.ARCA_CERT_PEM) : process.env.ARCA_CERT_PEM)
+    || fs.readFileSync(certPath || process.env.CERT_PATH!, 'utf8');
+  const key = pem(process.env.ARCA_KEY_PEM) || fs.readFileSync(process.env.KEY_PATH!, 'utf8');
 
   const now = new Date();
   const from = new Date(now.getTime() - 60000).toISOString();
@@ -75,8 +80,6 @@ async function generateToken(
 }
 
 export async function getToken(): Promise<{ token: string; sign: string }> {
-  console.log('CERT_PATH:', process.env.CERT_PATH);
-  console.log('KEY_PATH:', process.env.KEY_PATH);
   const result = await generateToken('wsfe', cachedTokenWsfe);
   cachedTokenWsfe = result;
   return { token: result.token, sign: result.sign };
@@ -86,4 +89,4 @@ export async function getTokenWscdc(): Promise<{ token: string; sign: string }> 
   const result = await generateToken('wscdc', cachedTokenWscdc, process.env.CERT_PATH_WSCDC);
   cachedTokenWscdc = result;
   return { token: result.token, sign: result.sign };
-}
+}
